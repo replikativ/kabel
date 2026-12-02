@@ -160,6 +160,15 @@
   the one place where the extension has a cost and no benefit, so the default
   here differs from boring's own.
 
+  ## seq tags are OFF by default here
+
+  boring 0.1.42 (unlike 0.1.27) writes a seq (list, lazy seq, range) inside a
+  `clojure/seq` tag by default, so it decodes as a seq rather than a vector.
+  Peers on boring 0.1.27 (kabel 0.3.144 and earlier) cannot read that: a seq
+  with metadata fails to decode, and a plain one arrives as an unknown record.
+  With `:seqs false` every frame is byte-identical to what 0.1.27 wrote (seqs
+  arrive as vectors, as they always have), so mixed versions keep talking.
+
   `opts` may be supplied via the registry atom's metadata under `:boring/opts`;
   they are boring encode options and override this. Deliberately NOT defaulted:
 
@@ -176,7 +185,7 @@
     incognito-read-handlers-atom _incognito-write-handlers-atom
     [S peer [in out]]]
    (let [cache (registry-cache)
-         opts (merge {:stringref false} (:boring/opts (meta registry-atom)))]
+         opts (merge {:stringref false :seqs false} (:boring/opts (meta registry-atom)))]
      (handler
       ;; Deserialize incoming
       #(go-try S
@@ -184,7 +193,7 @@
                  (if (= serialization serialization-key)
                    (let [reg (registry-for cache @registry-atom
                                            incognito-read-handlers-atom)
-                         v (boring/decode payload (assoc (dissoc opts :stringref) :registry reg))
+                         v (boring/decode payload (assoc (dissoc opts :stringref :seqs) :registry reg))
                          frame-metadata (dissoc % :kabel/serialization
                                                 :kabel/payload)]
                      ;; Merge message metadata (:host and friends) back on, the

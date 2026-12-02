@@ -1,6 +1,12 @@
 # Change Log
 
 ## Unreleased
+ - Dependencies: cheshire 6.2.1 (Jackson 2.17 -> 2.21.8) and transit-clj
+   1.2.372 (Jackson 2.22.4) move past Jackson's advisories; boring 0.1.42
+   (wire frames byte-identical to 0.1.27 for the sampled messages), Tyrus 1.22
+   (still the javax.websocket line), incognito 0.3.71, hasch 0.4.104,
+   superv.async 0.3.56, ring-websocket-protocols 1.15.6, geheimnis 0.2.40 and
+   jsonista 1.0.2 under `:auth`.
  - Connection disposal now retires its pubsub resources even when a supervisor
    aborts before the input-close handler runs. Reconnecting the same client peer
    no longer leaves subscriptions tied to its old socket. Cleanup is fenced by

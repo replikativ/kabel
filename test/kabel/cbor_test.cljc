@@ -34,6 +34,24 @@
            (is (bytes? payload)))))))
 
 #?(:clj
+   (deftest seqs-go-out-as-plain-arrays
+     (testing "peers on boring 0.1.27 (kabel <= 0.3.144) cannot decode boring's
+               `clojure/seq` tag, so the middleware writes seqs as plain CBOR
+               arrays, the bytes 0.1.27 wrote"
+       (doseq [[v expected] [[(list 1 2 3) [0x83 1 2 3]]
+                             [(map inc [0 1]) [0x82 1 2]]
+                             [(with-meta (list 1) {:m true})
+                              ;; meta map {:m true} around the array [1]
+                              nil]]]
+         (let [{:keys [out tout]} (mw #(cbor %))]
+           (put? S tout v)
+           (let [^bytes payload (:kabel/payload (<?? S out))]
+             (when expected
+               (is (= expected (map #(bit-and % 0xff) payload)) (pr-str v)))
+             (is (not (re-find #"clojure/seq" (String. payload "ISO-8859-1")))
+                 (pr-str v))))))))
+
+#?(:clj
    (deftest boring-round-trip
      (testing "values survive a full encode/decode through the middleware"
        (doseq [v [[1 :cbor "string"]

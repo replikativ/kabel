@@ -1,6 +1,23 @@
 # Change Log
 
 ## Unreleased
+ - Dependencies: cheshire 6.2.1 (Jackson 2.17 -> 2.21.8) and transit-clj
+   1.2.372 (Jackson 2.22.4) move past Jackson's advisories; boring 0.1.42
+   with seq tags off in the CBOR middleware (`:seqs false`): boring 0.1.42
+   wraps seqs in a `clojure/seq` tag by default, which peers on 0.1.27 cannot
+   decode; with it off, frames are byte-identical to 0.1.27's for every
+   sampled message. `:boring/opts` on the registry atom can turn it back on.
+   Tyrus 1.22 (still the javax.websocket line), incognito 0.3.73, hasch 0.4.104,
+   superv.async 0.3.56, ring-websocket-protocols 1.15.6, geheimnis 0.2.40 and
+   jsonista 1.0.2 under `:auth`.
+ - http-kit 2.9.0-beta5-replikativ.1: upstream 2.9.0-beta5 (its security
+   fixes; pipelined HTTP requests now wait for the previous response to
+   drain, and WebSocket reads pause while handlers are more than 1 MiB
+   behind) with this distribution's backpressure, permessage-deflate and
+   Ring AsyncSocket callbacks kept. Fixes from review: a write failing part
+   way completes the frames that reached the socket instead of failing them;
+   no frame is sent after the server's Close (`send!` returns false); a
+   permessage-deflate payload ending inside a stored block is rejected.
  - Connection disposal now retires its pubsub resources even when a supervisor
    aborts before the input-close handler runs. Reconnecting the same client peer
    no longer leaves subscriptions tied to its old socket. Cleanup is fenced by

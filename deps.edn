@@ -36,7 +36,7 @@
         ;; completion, and a bounded outbound byte queue. It retains http-kit's
         ;; org.httpkit namespaces and API, but uses a distinct coordinate so it
         ;; can be released without claiming upstream artifacts.
-        org.replikativ/http-kit {:mvn/version "2.9.0-beta4-replikativ.1"}
+        org.replikativ/http-kit {:mvn/version "2.9.0-beta5-replikativ.1"}
         org.glassfish.tyrus/tyrus-core {:mvn/version "1.22"}
         org.glassfish.tyrus/tyrus-client {:mvn/version "1.22"}
         org.glassfish.tyrus/tyrus-container-grizzly-client {:mvn/version "1.22"}}

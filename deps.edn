@@ -14,7 +14,7 @@
         com.cognitect/transit-clj {:mvn/version "1.2.372"}
         com.cognitect/transit-cljs {:mvn/version "0.8.280"}
         cheshire/cheshire {:mvn/version "6.2.1"}
-        org.replikativ/incognito {:mvn/version "0.3.71"}
+        org.replikativ/incognito {:mvn/version "0.3.73"}
         org.replikativ/hasch {:mvn/version "0.4.104"}
         org.replikativ/logging {:mvn/version "0.1.3"}
         org.replikativ/metrics {:mvn/version "0.1.4"}

@@ -1,6 +1,11 @@
 # Change Log
 
 ## Unreleased
+ - The ClojureScript compiler and Closure (~25 MB) no longer reach JVM
+   consumers: hasch 0.4.105, superv.async 0.3.57 and incognito 0.3.82 dropped
+   it from their runtime dependencies, and it is excluded from fress, which
+   declares it at run time. fress and transit-cljs stay runtime dependencies,
+   so ClojureScript consumers list nothing new. geheimnis 0.2.41 under `:auth`.
  - Dependencies: cheshire 6.2.1 (Jackson 2.17 -> 2.21.8) and transit-clj
    1.2.372 (Jackson 2.22.4) move past Jackson's advisories; boring 0.1.42
    with seq tags off in the CBOR middleware (`:seqs false`): boring 0.1.42

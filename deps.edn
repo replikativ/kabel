@@ -10,19 +10,26 @@
         ;; worst case: green CI on a version nothing else in the stack uses.
         ;; A Clojars coordinate cannot drift that way.
         org.replikativ/boring {:mvn/version "0.1.42"}
-        org.replikativ/superv.async {:mvn/version "0.3.56"}
+        ;; hasch 0.4.105, superv.async 0.3.57 and incognito 0.3.82 no longer
+        ;; declare the ClojureScript compiler (~25 MB with Closure) at run time.
+        org.replikativ/superv.async {:mvn/version "0.3.57"}
         com.cognitect/transit-clj {:mvn/version "1.2.372"}
         com.cognitect/transit-cljs {:mvn/version "0.8.280"}
         cheshire/cheshire {:mvn/version "6.2.1"}
-        org.replikativ/incognito {:mvn/version "0.3.73"}
-        org.replikativ/hasch {:mvn/version "0.4.104"}
+        org.replikativ/incognito {:mvn/version "0.3.82"}
+        org.replikativ/hasch {:mvn/version "0.4.105"}
         org.replikativ/logging {:mvn/version "0.1.3"}
         org.replikativ/metrics {:mvn/version "0.1.4"}
         ;; A declared dependency because JVM macro expansion requires it;
         ;; dynamic resolution would fail only at a consumer's first expansion.
         org.clojure/tools.analyzer.jvm {:mvn/version "1.3.4"}
         org.clojure/data.fressian {:mvn/version "1.0.0"}
-        com.github.pkpkpk/fress {:mvn/version "0.4.317"}
+        ;; fress (fressian on ClojureScript) stays a runtime dependency: an
+        ;; alias never reaches a consumer, and on the JVM it is a few KB
+        ;; nothing loads. It declares the ClojureScript compiler at run time;
+        ;; that edge is excluded, and the exclusion travels in kabel's pom.
+        com.github.pkpkpk/fress {:mvn/version "0.4.317"
+                                 :exclusions [org.clojure/clojurescript]}
         ;; The WebSocket protocols ONLY -- 3.8 KB, and its only dependency is
         ;; Clojure at test scope. Not ring/ring-core, which would drag in
         ;; commons-io, commons-fileupload and two crypto libraries for an
@@ -61,7 +68,7 @@
            :auth {:extra-deps {metosin/jsonista {:mvn/version "1.0.2"}
                                buddy/buddy-hashers {:mvn/version "2.0.167"}
                                ;; portable crypto (HS256 verify on JVM + CLJS).
-                               org.replikativ/geheimnis {:mvn/version "0.2.40"}}}
+                               org.replikativ/geheimnis {:mvn/version "0.2.41"}}}
            ;; The datahike-backed AuthStore (kabel.auth.store.datahike) — datahike
            ;; is the consumer's to provide; pinned to the stack's main here for tests.
            ;; datahike is the consumer's to provide. For kabel's own store tests we

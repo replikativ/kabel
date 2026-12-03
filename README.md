@@ -94,6 +94,47 @@ upstream coordinate, exclude it at that dependency.
 (<?? S (peer/connect S client url))
 ```
 
+## WSS behind Nginx
+
+For the default http-kit server, terminate TLS at Nginx and forward the
+WebSocket upgrade over HTTP. Give clients the public `wss://` URL and keep
+the upstream listener private. For a same-host deployment, bind the listener to loopback:
+
+```clojure
+(http-kit/create-http-kit-handler! S "ws://127.0.0.1:8080" server-id
+                                   (atom {}) (atom {})
+                                   {:server-opts {:ip "127.0.0.1"}})
+```
+
+With separate containers, use a private network and leave the backend port
+unpublished.
+
+In the TLS-enabled Nginx server, route the Kabel endpoint with:
+
+```nginx
+location = /kabel {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+}
+```
+
+Nginx closes the tunnel after 60 seconds without upstream data by default.
+For long-lived connections, set `proxy_read_timeout` to suit the application's
+heartbeat interval.
+
+With a TLS 1.3 client and an Nginx build linked against OpenSSL that supports
+`X25519MLKEM768`, the public hop can use hybrid key exchange. For example, set
+`ssl_conf_command Groups X25519MLKEM768:X25519:secp256r1;` in the TLS server
+and confirm the group in an actual handshake. The HTTP hop is plaintext and stays inside the
+private boundary.
+
+```sh
+openssl s_client -connect example.org:443 -servername example.org \
+  -tls1_3 -groups X25519MLKEM768 -verify_hostname example.org -verify_return_error -brief
+```
+
 ## Reconnection
 
 `peer/connect` makes one connection and yields a channel that closes when it

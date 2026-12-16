@@ -351,7 +351,7 @@ Middlewares are composable functions that transform the `[S peer [in out]]` chan
 |------------|---:|-------------|
 | `kabel.middleware.cbor/cbor` | 14 | [boring][] — RFC 8949 CBOR. Fast, JVM **and** ClojureScript, and readable by any language |
 | `kabel.middleware.transit/transit` | | Efficient binary (JSON/MessagePack) with custom type support |
-| `kabel.middleware.fressian/fressian` | | Clojure-optimized binary format, JVM only |
+| `kabel.middleware.fressian/fressian` | | Clojure-optimized binary format, JVM and ClojureScript (via [fress](https://github.com/pkpkpk/fress)) |
 | `kabel.middleware.json/json` | | Plain JSON for non-Clojure interop |
 | `identity` | | EDN via pr-str/read-string (default) |
 
@@ -635,7 +635,17 @@ npx shadow-cljs watch test
 
 # Integration tests (JVM server + Node.js client)
 ./test-integration.sh
+
+# Clojurific: the codecs and the Node client compiled to native ES modules,
+# talking to a JVM peer (needs compile-java and npm install first)
+bin/test-clojurific
 ```
+
+The Node transport loads `websocket` through CommonJS `require`. Under
+[Clojurific](https://github.com/WhimsicalCode/clojurific)'s ES modules, preload
+a bridge that defines it, as
+[test-clojurific/node-require.mjs](test-clojurific/node-require.mjs) does:
+`node --import ./node-require.mjs app.js`.
 
 ## Connectivity
 

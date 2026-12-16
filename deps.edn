@@ -28,7 +28,7 @@
         ;; alias never reaches a consumer, and on the JVM it is a few KB
         ;; nothing loads. It declares the ClojureScript compiler at run time;
         ;; that edge is excluded, and the exclusion travels in kabel's pom.
-        com.github.pkpkpk/fress {:mvn/version "0.4.317"
+        com.github.pkpkpk/fress {:mvn/version "0.4.325"
                                  :exclusions [org.clojure/clojurescript]}
         ;; The WebSocket protocols ONLY -- 3.8 KB, and its only dependency is
         ;; Clojure at test scope. Not ring/ring-core, which would drag in
@@ -58,6 +58,12 @@
                                       org.replikativ/boring {:mvn/version "0.1.42"}
                                       org.babashka/http-client {:mvn/version "0.4.24"}}}
            :async-compat {:extra-deps {org.clojure/core.async {:mvn/version "1.9.865"}}}
+           :clojurific {:extra-paths ["test" "test-clojurific"]
+                        :extra-deps {com.whimsical/clojurific {:mvn/version "0.12.16"}}
+                        :override-deps {org.clojure/clojurescript {:git/url "https://github.com/WhimsicalCode/clojurific"
+                                                                   :git/sha "74aa340e084ea4ef2cdca543277d7ac74970bbbc"
+                                                                   :deps/root "no-clojurescript"}}
+                        :jvm-opts ["-Xss32m"]}
            :dev {:extra-deps {org.clojure/clojurescript {:mvn/version "1.12.145"}
                               thheller/shadow-cljs {:mvn/version "3.5.15"}}}
            ;; Bundle-size probes: one entry point per codec, so an :advanced

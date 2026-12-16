@@ -1,6 +1,10 @@
 # Change Log
 
 ## Unreleased
+ - The CBOR, Transit and Fressian codecs and the Node client run on
+   Clojurific's native Node ES modules, tested in CI against a JVM peer by
+   `bin/test-clojurific`. fress 0.4.325 (from 0.4.317) carries the signed
+   BigInt fix ES modules need (pkpkpk/fress#9).
  - The ClojureScript compiler and Closure (~25 MB) no longer reach JVM
    consumers: hasch 0.4.105, superv.async 0.3.57 and incognito 0.3.82 dropped
    it from their runtime dependencies, and it is excluded from fress, which

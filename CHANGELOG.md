@@ -1,6 +1,9 @@
 # Change Log
 
 ## Unreleased
+ - The ClojureScript WebSocket sender accepts small bursts up to a 64 KiB
+   high-water mark before waiting for the socket to drain. This avoids
+   100 ms stalls between acknowledgements and interactive messages.
  - The CBOR, Transit and Fressian codecs and the Node client run on
    Clojurific's native Node ES modules, tested in CI against a JVM peer by
    `bin/test-clojurific`. fress 0.4.325 (from 0.4.317) carries the signed

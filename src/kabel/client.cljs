@@ -12,6 +12,10 @@
 (def default-max-frame-bytes (* 5 1024 1024))
 (def default-out-buffer-items 16)
 
+;; Browser WebSockets have no drain event. Allow small control messages
+;; to share a turn, with at most one checked frame beyond this bound.
+(def ^:private send-high-water-bytes (* 64 1024))
+
 (defn- encoded-bytes [value]
   (cond
     (string? value) (count (crypt/stringToUtf8ByteArray value))
@@ -118,9 +122,8 @@ Only supports websocket at the moment, but is supposed to dispatch on
                  (if m
                    (go
                      (while (and (.isOpen channel)
-                                 (pos? (.getBufferedAmount channel)))
-                       (log/debug :output-blocked {:buffered-amount (.getBufferedAmount channel)})
-                       (<! (timeout 100)))
+                                 (>= (.getBufferedAmount channel) send-high-water-bytes))
+                       (<! (timeout 4)))
                      (try
                        (let [payload (if (= (:kabel/serialization m) :string)
                                        (:kabel/payload m)

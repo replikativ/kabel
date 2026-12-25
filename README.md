@@ -299,12 +299,30 @@ decides:
 - `:fail`: the connection is closed. A client's own publishes always fail
   this way: a dropped client write cannot be recovered by a handshake, so the
   loss is made loud and the application reconciles after reconnecting.
+- `:latest`: the backlog is dropped and only the newest publication stays
+  queued. For topics where each publication replaces the one before it, such as
+  the current frame of a simulation or a cursor position. A slow subscriber
+  skips publications but never sees them out of order, and it always gets the
+  last one. The strategy's handshake is not used to catch up. A peer without
+  live windows is paced only by its socket.
+
+A `:latest` topic usually wants a short queue and a small window, so that a
+slow subscriber is behind by little:
+
+```clojure
+(pubsub/register-topic! server :frames
+  {:strategy (proto/pub-sub-only-strategy apply-frame!)
+   :live-overflow :latest
+   :max-queued-publishes 1   ; what waits is always the newest
+   :live-window 2})          ; at most two on their way
+```
 
 Options (middleware unless noted): `:live-window` (frames, default 128;
 `false` disables windows on this connection), `:live-window-bytes`,
 `:max-queued-publishes` (4096) and `:max-queued-bytes` (16 MiB, both also per
 topic in `register-topic!`), `:max-connection-queued-bytes` (64 MiB),
-`:live-overflow` and `:max-resyncs` (per topic). Peers negotiate windows in the
+`:live-overflow` and `:max-resyncs` (per topic). A `:live-window` in
+`register-topic!` lowers that topic's window. Peers negotiate windows in the
 subscribe exchange; a peer without them gets today's unpaced frames.
 
 ## Remote invocation

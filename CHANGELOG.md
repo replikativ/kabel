@@ -1,6 +1,10 @@
 # Change Log
 
 ## Unreleased
+ - New overflow policy for topics whose publications replace each other:
+   `:live-overflow :latest` drops a slow subscriber's backlog and keeps the
+   newest publication. `:live-window` in `register-topic!` lowers one topic's
+   window, so such a subscriber stays close to the present.
  - The ClojureScript WebSocket sender accepts small bursts up to a 64 KiB
    high-water mark before waiting for the socket to drain. This avoids
    100 ms stalls between acknowledgements and interactive messages.

@@ -137,6 +137,10 @@
      - :batch-size - Items per handshake batch (default 20)
      - :batch-timeout-ms - Batch ack timeout (default 30000)
      - :item-timeout-ms - Timeout waiting for next item (default 100)
+     - :live-overflow - What happens to a subscriber that falls behind:
+       :resync, :fail or :latest (see the README, \"Live flow control\")
+     - :live-window - At most this many publications in flight per subscriber,
+       if the subscriber grants more
 
    Returns: topic"
   [peer topic {:keys [strategy] :as opts}]
@@ -295,15 +299,17 @@
   send section."
   [peer out topic opts]
   (let [conn (live-conn peer out)
+        topic-opts (:opts (get-topic-config peer topic))
         sender (assoc (ls/create out
                                  (or (:queued-bytes conn) (atom 0))
                                  (assoc opts
                                         :topic topic
                                         :epoch (random-uuid)
+                                        :ack-every? (= :latest (:live-overflow topic-opts))
                                  ;; Connection defaults, overridden per topic.
                                         :limits (merge (:limits conn)
                                                        (select-keys
-                                                        (:opts (get-topic-config peer topic))
+                                                        topic-opts
                                                         [:max-queued-publishes
                                                          :max-queued-bytes]))))
                       ;; :client senders carry this side's own publishes to
@@ -515,7 +521,8 @@
   "Inside `topic`'s send section: queue a local publish for every subscriber,
   or defer it behind an inbound apply in progress. Deferred publishes are
   bounded like the topic's queues, in frames and bytes; past it every
-  subscriber's overflow policy applies."
+  subscriber's overflow policy applies. Under `:latest` that means here too that
+  only the newest stays, still behind the inbound apply."
   [peer topic entry]
   (if-let [{:keys [entries bytes]} (get-in (get-pubsub-state peer) [:live :inbound topic])]
     (if (let [{:keys [max-queued-publishes max-queued-bytes]}
@@ -532,11 +539,15 @@
                                 #(-> % (update :entries conj entry)
                                      (update :bytes + (:bytes entry))))
           {})
-      (do (update-pubsub-state! peer assoc-in [:live :inbound topic]
-                                {:entries [] :bytes 0})
-          (into {}
-                (map (fn [o] [o (overflow-live! peer o topic entry)]))
-                (get-subscribers peer topic))))
+      (if (= :latest (get-in (get-topic-config peer topic) [:opts :live-overflow]))
+        (do (update-pubsub-state! peer assoc-in [:live :inbound topic]
+                                  {:entries [entry] :bytes (:bytes entry)})
+            {})
+        (do (update-pubsub-state! peer assoc-in [:live :inbound topic]
+                                  {:entries [] :bytes 0})
+            (into {}
+                  (map (fn [o] [o (overflow-live! peer o topic entry)]))
+                  (get-subscribers peer topic)))))
     (into {}
           (map (fn [o] [o (enqueue-live! peer o topic entry)]))
           (get-subscribers peer topic))))
@@ -901,14 +912,16 @@
 
 (defn- live-grant-for
   "The window subscriber `msg` grants for `topic`'s live publishes, clamped to
-  what its lane can take next to a handshake batch: nil for a client without
-  windows (or when this connection has windows disabled, `:live-window
-  false`), `::invalid-grant` when nothing remains."
-  [peer out msg topic batch-size]
+  the topic's own `:live-window` and to what its lane can take next to a
+  handshake batch: nil for a client without windows (or when this connection
+  has windows disabled, `:live-window false`), `::invalid-grant` when nothing
+  remains."
+  [peer out msg topic {:keys [batch-size live-window]}]
   (when-let [{:keys [frames bytes lane]} (and (:grant (live-conn peer out))
                                               (get-in msg [:live-grant topic]))]
     (let [w (when (and (pos-int? frames) (pos-int? lane))
-              (min frames (- lane batch-size 4)))]
+              (cond-> (min frames (- lane batch-size 4))
+                live-window (min live-window)))]
       (if (and w (pos? w) (pos-int? bytes))
         {:frames w :bytes bytes}
         ::invalid-grant))))
@@ -973,8 +986,7 @@
 
           ;; The client offered a live window this topic cannot honour
                    (= ::invalid-grant (live-grant-for peer out msg topic
-                                                      (get-in (get-topic-config peer topic)
-                                                              [:opts :batch-size])))
+                                                      (:opts (get-topic-config peer topic))))
                    (let [error (ex-info "Live window too small for this topic"
                                         {:topic topic
                                          :offer (get-in msg [:live-grant topic])})]
@@ -1002,7 +1014,7 @@
                    :else
                    (let [{:keys [strategy opts]} (get-topic-config peer topic)
                          client-state (get client-states topic)
-                         grant (live-grant-for peer out msg topic (:batch-size opts))
+                         grant (live-grant-for peer out msg topic opts)
                          ;; Begin live capture before the strategy takes its
                          ;; snapshot. The receiver lane holds these
                          ;; publications behind the snapshot cut.
@@ -2210,8 +2222,8 @@
      (default 4096, 16 MiB); per topic in `register-topic!` too.
    - :max-connection-queued-bytes - all queues of one connection (64 MiB).
 
-   Per topic (`register-topic!`): :live-overflow (:resync or :fail) and
-   :max-resyncs (default 3).
+   Per topic (`register-topic!`): :live-overflow (:resync, :fail or :latest),
+   :max-resyncs (default 3) and a smaller :live-window.
 
    Usage with kabel:
    ```clojure

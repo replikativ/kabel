@@ -34,6 +34,7 @@
 (def ^:private op-gen
   (gen/frequency
    [[6 (gen/fmap (fn [b] [:enqueue b]) (gen/choose 1 60))]
+    [1 (gen/return [:send-one])]
     [3 (gen/return [:send])]
     [3 (gen/fmap (fn [k] [:apply k]) (gen/choose 1 5))]
     [1 (gen/fmap (fn [[f b]] [:grant {:frames f :bytes b}])
@@ -73,21 +74,30 @@
               (:ack? (peek delivered))
               (contains? unacked (:seq (peek delivered))))))))
 
+(defn- send-one
+  "One step of the send loop, so that something can happen before the next."
+  [{:keys [s] :as world}]
+  (let [[s [kind x :as action]] (ls/take-next s)]
+    (cond-> (assoc world :s s :last-action action)
+      (= :publish kind) (update :delivered conj x))))
+
 (defn- run-ops
-  [ops]
+  [ops & [{:keys [policy limits ack-every?]
+           :or {policy :resync
+                limits {:max-queued-publishes 10000 :max-queued-bytes 10000000}}}]]
   (reduce (fn [{:keys [n] :as world} [op x]]
             (let [world (case op
                           :enqueue (-> world
-                                       (update :s #(first (enq % (entry n x))))
+                                       (update :s #(first (enq % (entry n x) policy)))
                                        (update :n inc))
                           :send (send-all world)
+                          :send-one (send-one world)
                           :apply (apply-frames world x)
                           :grant (update world :s #(first (ls/on-grant % x))))]
-              (if (check-invariants (cond-> world (not= :send op) (dissoc :last-action)))
+              (if (check-invariants (cond-> world (not (#{:send :send-one} op)) (dissoc :last-action)))
                 world
                 (reduced (assoc world :violated op)))))
-          {:s (sender {:limits {:max-queued-publishes 10000
-                                :max-queued-bytes 10000000}})
+          {:s (sender {:limits limits :ack-every? ack-every?})
            :n 0 :delivered [] :applied 0}
           ops))
 
@@ -141,6 +151,52 @@
 ;; =============================================================================
 ;; Transitions
 ;; =============================================================================
+
+(deftest latest-policy-property
+  ;; What is delivered is a subsequence in order, and always ends with the
+  ;; newest publication. Replacing the next entry by a larger one must not
+  ;; leave the sender waiting for an ack nobody was asked for.
+  (let [result (tc/quick-check
+                500
+                (prop/for-all [ops (gen/vector op-gen 0 200)
+                               queued (gen/choose 1 4)]
+                              (let [world (run-ops ops {:policy :latest :ack-every? true
+                                                        :limits {:max-queued-publishes queued
+                                                                 :max-queued-bytes 10000000}})
+                                    end (when-not (:violated world) (drain-to-end world))
+                                    payloads (map :payload (:delivered end))]
+                                (and end
+                                     (not (:stalled end))
+                                     (check-invariants end)
+                                     (or (zero? (:n world)) (apply < -1 payloads))
+                                     (= (when (pos? (:n world)) (dec (:n world)))
+                                        (last payloads))))))]
+    (is (:result result) (pr-str (:shrunk result)))))
+
+(deftest latest-policy-keeps-the-newest-entry
+  (testing "past the bound the backlog gives way"
+    (let [s (sender {:limits {:max-queued-publishes 3}})
+          [s decisions] (reduce (fn [[s ds] i]
+                                  (let [[s d] (enq s (entry i 10) :latest)] [s (conj ds d)]))
+                                [s []] (range 5))]
+      (is (= (repeat 5 :queued) decisions))
+      (is (= [3 4] (map :payload (:queue s))))
+      (is (= 20 (:queued-bytes s)))
+      (is (= :live (:phase s)))))
+  (testing "during a handshake, without windows, and over the byte bounds"
+    (doseq [opts [{:phase :handshaking} {:mode :legacy} {:mode :pending-grant}]
+            :let [s (sender (assoc opts :limits {:max-queued-publishes 1}))
+                  [s _] (enq s (entry 0 10) :latest)
+                  [s decision] (enq s (entry 1 10) :latest)]]
+      (is (= :queued decision))
+      (is (= [1] (map :payload (:queue s))))
+      (is (= (:mode opts :windowed) (:mode s))))
+    (let [[s _] (enq (sender) (entry 0 10) :latest)
+          [s decision] (ls/enqueue s (entry 1 (* 32 1024 1024)) :latest -1)]
+      (is (= :queued decision))
+      (is (= [1] (map :payload (:queue s))))))
+  (testing "a closing sender accepts nothing"
+    (is (= :dropped (second (enq (first (ls/drain (sender))) (entry 0 1) :latest))))))
 
 (deftest control-frames-go-first-and-bypass-the-window
   (let [s (sender {:grant {:frames 1 :bytes 100} :phase :handshaking})

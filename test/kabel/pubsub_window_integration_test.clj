@@ -137,6 +137,58 @@
               "the resync handshake delivers what the overflow dropped")
           (is (>= @handshakes 2) "a resync happened, on the same connection"))))))
 
+(deftest a-latest-topic-skips-but-ends-on-the-newest
+  ;; A subscriber that applies slower than the topic publishes.
+  (with-pair*
+    {} {}
+    (fn [server client]
+      (let [seen (atom [])
+            strategy (reify proto/PSyncStrategy
+                       (-init-client-state [_] (done {}))
+                       (-handshake-items [_ _] (doto (chan) close!))
+                       (-apply-handshake-item [_ _] (done {:ok true}))
+                       (-apply-publish [_ i]
+                         (go (<! (timeout 10)) (swap! seen conj i) {:ok true})))]
+        (pubsub/register-topic! server :t {:strategy strategy
+                                           :live-overflow :latest
+                                           :max-queued-publishes 1
+                                           :live-window 2})
+        (let [handshakes (subscribe-and-wait! client :t strategy)
+              results (mapv (fn [i]
+                              (when (zero? (mod i 10)) (Thread/sleep 1))
+                              (<?? S (pubsub/publish! server :t i)))
+                            (range 1000))]
+          (is (every? #{{:ok true :queued 1}} results))
+          (is (eventually 10000 #(= 999 (peek @seen))) "the newest arrives")
+          (is (apply < @seen) "in order")
+          (is (< (count @seen) 200) "most were skipped")
+          (is (= 1 @handshakes) "without a resync")
+          (is (:handshake-complete? (pubsub/subscription client :t))))))))
+
+(deftest a-latest-topic-defers-only-the-newest-behind-an-inbound-publish
+  (with-pair*
+    {} {}
+    (fn [server client]
+      (let [seen (atom [])
+            started (promise)
+            finish (chan)
+            on-server (reify proto/PSyncStrategy
+                        (-init-client-state [_] (done {}))
+                        (-handshake-items [_ _] (doto (chan) close!))
+                        (-apply-handshake-item [_ _] (done {:ok true}))
+                        (-apply-publish [_ _] (go (deliver started true) (<! finish) {:ok true})))
+            on-client (proto/pub-sub-only-strategy #(swap! seen conj %))]
+        (pubsub/register-topic! server :t {:strategy on-server
+                                           :live-overflow :latest
+                                           :max-queued-publishes 1})
+        (subscribe-and-wait! client :t on-client)
+        (<?? S (pubsub/publish! client :t :inbound))
+        (is (deref started 5000 false))
+        (dotimes [i 5] (<?? S (pubsub/publish! server :t i)))
+        (is (= [] @seen))
+        (close! finish)
+        (is (eventually 5000 #(= [4] @seen)))))))
+
 (deftest repeated-overflow-escalates-to-retirement
   (with-pair*
     {} {}

@@ -35,9 +35,11 @@
   "`mode` is `:windowed` (with `grant` `{:frames W :bytes B}`), `:legacy` (peer
   without windows: no seq, no window) or `:pending-grant` (queue, send nothing
   until the grant decision). `phase` is `:handshaking` for a server sender
-  created at subscribe, `:live` otherwise."
-  [{:keys [topic epoch mode grant phase limits]}]
+  created at subscribe, `:live` otherwise. `ack-every?` asks for an ack with
+  each publication; a sender under the `:latest` policy needs it (`take-next`)."
+  [{:keys [topic epoch mode grant phase limits ack-every?]}]
   {:topic topic
+   :ack-every? (boolean ack-every?)
    :epoch epoch
    :mode mode
    :grant grant
@@ -77,7 +79,11 @@
   - `:resync-deferred` (phase was handshaking: the end of the handshake sends
     `resync` instead of `handshake-complete`);
   - `:fail` (the queue is dropped and the sender closed; the caller retires
-    the connection)."
+    the connection).
+
+  Under the `:latest` policy an overflow drops the queue and keeps `entry`, so
+  the decision stays `:queued`. That one entry is admitted whatever its size:
+  refusing it would leave the receiver on an older publication."
   [s {:keys [bytes] :as entry} policy connection-room]
   (let [{:keys [max-queued-publishes max-queued-bytes]} (:limits s)
         queued (fn [s] (-> s
@@ -91,6 +97,9 @@
            (<= (+ (:queued-bytes s) bytes) max-queued-bytes)
            (<= bytes connection-room))
       [(queued s) :queued]
+
+      (= :latest policy)
+      [(queued (drop-queue s)) :queued]
 
       ;; The grant decision is still out. Do not fail a connection that works
       ;; without windows: send unpaced, as a peer without windows does. A grant
@@ -116,8 +125,11 @@
   A publication requests an ack when the queue is empty after it, when the
   next queued entry would not fit the window, or after half a window without a
   request. So whenever the loop waits with a non-empty queue, the newest frame
-  it sent asked for an ack, and progress needs no timer."
-  [{:keys [phase control queue mode grant next-seq last-ack-requested epoch]
+  it sent asked for an ack, and progress needs no timer. The `:latest` policy
+  may put a larger entry in the place of the next one after that was decided,
+  so there every publication asks (`:ack-every?`)."
+  [{:keys [phase control queue mode grant next-seq last-ack-requested epoch
+           ack-every?]
     :as s}]
   (cond
     (= :closed phase)
@@ -154,7 +166,8 @@
                 (update :unacked assoc n (:bytes entry))
                 (update :unacked-bytes + (:bytes entry)))
           next-entry (peek (:queue s))
-          ack? (or (nil? next-entry)
+          ack? (or ack-every?
+                   (nil? next-entry)
                    (not (fits-window? s next-entry))
                    (>= (- n last-ack-requested)
                        (quot (inc (:frames grant)) 2)))]

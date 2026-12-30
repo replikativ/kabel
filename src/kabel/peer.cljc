@@ -163,7 +163,7 @@
                      (when on-status
                        (try (on-status s)
                             (catch #?(:clj Throwable :cljs :default) e
-                              (log/warn :on-status-failed {:error (ex-message e)}))))
+                              (log/warn :on-status-failed "Status callback failed" (transport/failure-data e)))))
                      (if (= :stopped (:status s))
                        (do (unsub bus-out ::status status-ch)
                            (close! status-ch)
@@ -179,7 +179,8 @@
                          (if (exception? closed)
                            (do
                              (status! peer :failed :url url :attempt attempt :error (ex-message closed))
-                             (log/info :connect-failed {:url url :attempt attempt :error (ex-message closed)})
+                             (log/info :connect-failed "Connection attempt failed"
+                                       (assoc (transport/failure-data closed) :attempt attempt))
                              (if (and max-attempts (>= (inc failures) max-attempts))
                                (status! peer :stopped :reason :gave-up :attempts (inc failures))
                                (do (alts! [stop-ch (timeout (backoff-ms backoff failures))])

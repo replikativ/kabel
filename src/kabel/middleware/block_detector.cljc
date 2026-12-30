@@ -19,7 +19,7 @@
               (recur (<! in))
 
               (timeout 5000)
-              (do (log/warn :input-channel-blocked {:message i})
+              (do (log/warn :input-channel-blocked {:direction :in :wait-ms 5000})
                   (recur i)))
         (close! new-in)))
     (go-loop [o (<! new-out)]
@@ -28,7 +28,7 @@
               (recur (<! new-out))
 
               (timeout 5000)
-              (do (log/warn :output-channel-blocked {:message o})
+              (do (log/warn :output-channel-blocked {:direction :out :wait-ms 5000})
                   (recur o)))
         (close! new-out)))
     [S peer [new-in new-out]]))

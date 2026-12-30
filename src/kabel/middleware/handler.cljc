@@ -1,6 +1,7 @@
 (ns kabel.middleware.handler
   "Generic callback handler middleware."
-  (:require [clojure.set :as set]
+  (:require [kabel.transport :as transport]
+            [clojure.set :as set]
             #?(:clj [superv.async :refer [<? >? go-loop-try]]
                :cljs [superv.async :refer [superv-init]])
             ;; Both arms of the old reader conditional here were identical.
@@ -35,7 +36,7 @@
                  (if i
                    (let [r (try (<? S (cb-in i))
                                 (catch #?(:clj Throwable :cljs :default) e
-                                  (log/error :kabel/handler-in-failed {:error (str e)})
+                                  (log/error :kabel/handler-in-failed "Transport callback failed" (transport/failure-data e))
                                   failed))]
                      (if (identical? failed r)
                        (close! new-in)
@@ -48,7 +49,7 @@
                  (if o
                    (let [r (try (<? S (cb-out o))
                                 (catch #?(:clj Throwable :cljs :default) e
-                                  (log/error :kabel/handler-out-failed {:error (str e)})
+                                  (log/error :kabel/handler-out-failed "Transport callback failed" (transport/failure-data e))
                                   failed))]
                      (if (identical? failed r)
                        (do (close! new-out)

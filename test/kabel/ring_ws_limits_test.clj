@@ -2,6 +2,7 @@
   (:require [clojure.core.async :as async]
             [clojure.test :refer [deftest is testing]]
             [kabel.ring-ws :as ring-ws]
+            [taoensso.trove :as trove]
             [ring.websocket.protocols :as wsp]
             [superv.async :refer [S]]))
 
@@ -107,3 +108,20 @@
                  n))))
       (is (= 1013 (ffirst @closes)))
       (wsp/on-close listener ws 1013 "test"))))
+
+(deftest websocket-diagnostics-omit-request-and-peer-text
+  (let [events (atom [])
+        failure (ex-info "private" {:url "ws://private" :data "private"})
+        ws (socket (atom []) (atom []))
+        handler (ring-ws/create-ws-handler! S "ws://private" :peer (atom {}) (atom {})
+                                            {:on-connect (fn [_] (throw failure))})
+        listener (:ring.websocket/listener ((:handler handler) {:remote-addr "private"}))]
+    (binding [trove/*log-fn* (fn [_ _ _ id event]
+                               (swap! events conj [id (if (map? event) event @event)]))]
+      (wsp/on-open listener ws)
+      (wsp/on-error listener ws failure)
+      (wsp/on-close listener ws 1000 "private"))
+    (is (= [:on-connect-error :websocket-error :channel-closed] (mapv first @events)))
+    (is (= :unknown (get-in @events [1 1 :data :reason])))
+    (is (= {:code 1000} (get-in @events [2 1 :data])))
+    (is (not (re-find #"private" (pr-str @events))))))

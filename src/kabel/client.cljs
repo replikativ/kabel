@@ -1,5 +1,6 @@
 (ns kabel.client
-  (:require [kabel.binary :refer [to-binary from-binary]]
+  (:require [kabel.transport :as transport]
+            [kabel.binary :refer [to-binary from-binary]]
             [kabel.util :refer [on-node?]]
             [goog.net.WebSocket]
             [goog.Uri]
@@ -53,7 +54,7 @@ Only supports websocket at the moment, but is supposed to dispatch on
          out (chan (buffer default-out-buffer-items))
          opener (chan)
          host (.getDomain (goog.Uri. (.replace url "ws" "http")))]
-     (log/info :connecting-to {:url url})
+     (log/info :connecting-to "Connecting to WebSocket")
      (doto channel
        (events/listen goog.net.WebSocket.EventType.MESSAGE
                       (fn [evt]
@@ -79,19 +80,19 @@ Only supports websocket at the moment, but is supposed to dispatch on
                                                      "Incoming Kabel queue is full"
                                                      {:type :kabel/inbound-overloaded
                                                       :url url})]
-                                                (log/error :cannot-read-message
-                                                           {:error e})
+                                                (log/error :cannot-read-message "WebSocket receive failed"
+                                                           (transport/failure-data e))
                                                 (put! (-error S) e)
                                                 (.close channel)))))
                             (catch js/Error e
-                              (log/error :cannot-read-message {:error e})
+                              (log/error :cannot-read-message "WebSocket receive failed" (transport/failure-data e))
                               (.close channel)
                               (close! opener)
                               (put! (-error S) e))))))
        (events/listen goog.net.WebSocket.EventType.CLOSED
                       (fn [evt]
                         (let [e (ex-info "Connection closed!" {:event evt})]
-                          (log/info :connection-closed {:url url})
+                          (log/info :connection-closed "WebSocket closed")
                           (close! in)
                           (close! out)
                           (put! (-error S) e)
@@ -103,7 +104,7 @@ Only supports websocket at the moment, but is supposed to dispatch on
        (events/listen goog.net.WebSocket.EventType.ERROR
                       (fn [evt]
                         (let [e (ex-info "Connection error!" {:event evt})]
-                          (log/error :websocket-error {:url url})
+                          (log/error :websocket-error "WebSocket failed")
                           (close! out)
                           (put! (-error S) e) ;; TODO needs happen first for replikativ.connect
                           (try (put! opener e) (catch js/Object e))
@@ -131,7 +132,7 @@ Only supports websocket at the moment, but is supposed to dispatch on
                          (check-frame-size! url :out payload)
                          (.send channel payload))
                        (catch js/Error e
-                         (log/error :cannot-send-message {:error e})
+                         (log/error :cannot-send-message "WebSocket send failed" (transport/failure-data e))
                          (put! (-error S) e)
                          (close! out)
                          (.close channel)))

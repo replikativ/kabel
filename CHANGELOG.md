@@ -1,6 +1,9 @@
 # Change Log
 
 ## Unreleased
+ - WebSocket logs omit URLs, dropped payloads, close text and exception
+   messages. Frame-limit failures retain byte counts. Receive failures
+   report the original exception as their cause without copying the frame.
  - New overflow policy for topics whose publications replace each other:
    `:live-overflow :latest` drops a slow subscriber's backlog and keeps the
    newest publication. `:live-window` in `register-topic!` lowers one topic's

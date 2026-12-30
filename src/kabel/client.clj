@@ -1,6 +1,7 @@
 (ns kabel.client
   "tyrus client specific client IO operations."
-  (:require [replikativ.logging :as log]
+  (:require [kabel.transport :as transport]
+            [replikativ.logging :as log]
             [kabel.binary :refer [to-binary from-binary]]
             [superv.async :refer [<? <?? go-try -error go-loop-super S >?]]
             [clojure.core.async :as async
@@ -65,13 +66,8 @@
 (def cec
   (let [configurator (proxy [ClientEndpointConfig$Configurator] []
                        (beforeRequest [headers]
-                         #_(prn "vanilla headers" headers)
                          (.put headers "Sec-WebSocket-Protocol" (java.util.Arrays/asList (into-array ["wamp.2.json"])))
-                         #_(.put headers "Content-Type" (java.util.Arrays/asList (into-array ["application/json"])))
-                         #_(prn "new headers" headers)
-                         nil)
-                       (beforeResponse [handshake-response]
-                         (prn "after response" (.getHeaders handshake-response))))
+                         nil))
         config-builder (ClientEndpointConfig$Builder/create)]
     (.configurator config-builder configurator)
     (.build config-builder)))
@@ -91,6 +87,12 @@
     (.build b)))
 
 (def ^:dynamic *max-buffer-size* 10000)
+
+(defn- receive-failed! [S session e]
+  (let [facts (assoc (transport/failure-data e) :direction :in)]
+    (log/error :cannot-receive-message "WebSocket receive failed" facts)
+    (put! (-error S) (ex-info "Cannot receive data." facts e))
+    (.close session)))
 
 (defn client-connect!
   "Connects to url. Puts [in out] channels on return channel when ready.
@@ -118,7 +120,7 @@
         http-client
         (proxy [Endpoint] []
           (onOpen [session config]
-            (log/info :websocket-opened {:url url})
+            (log/info :websocket-opened "WebSocket opened")
             (.setMaxBinaryMessageBufferSize session max-frame-bytes)
             (.setMaxTextMessageBufferSize session max-frame-bytes)
             (go-loop-super S [m (<? S out)] ;; ensure draining out on disconnect
@@ -126,7 +128,7 @@
                              (do
                                (if (@websockets session)
                                  (try
-                                   (log/debug :client-sending-message {:url url})
+                                   (log/debug :client-sending-message "Sending WebSocket frame")
                                    ;; Awaiting the Tyrus future is deliberate:
                                    ;; only one socket write may be outstanding.
                                    (if (= (:kabel/serialization m) :string)
@@ -142,12 +144,13 @@
                                        @(.sendBinary (.getAsyncRemote session)
                                                      (ByteBuffer/wrap payload))))
                                    (catch Exception e
-                                     (log/error :cannot-send-message
-                                                {:url url :error (pr-str e)})
+                                     (log/error :cannot-send-message "WebSocket send failed"
+                                                (transport/failure-data e))
                                      (put! (-error S) e)
                                      (close! out)
                                      (.close session)))
-                                 (log/warn :dropping-msg-because-of-closed-channel {:url url :message m}))
+                                 (log/warn :dropping-msg-because-of-closed-channel
+                                           {:direction :out :reason :closed}))
                                (recur (<? S out)))
                              (.close session)))
             (swap! websockets conj session)
@@ -170,12 +173,7 @@
                                                           {:type :kabel/inbound-overloaded
                                                            :url url})))
                                         (catch Exception e
-                                          (let [e (ex-info "Cannot receive data." {:url url
-                                                                                   :data message
-                                                                                   :error e})]
-                                            (log/error :cannot-receive-message {:error e})
-                                            (put! (-error S) e)
-                                            (.close session)))))))
+                                          (receive-failed! S session e))))))
               (.addMessageHandler session
                                   (proxy [MessageHandlerBinary] []
                                     (onMessage [message]
@@ -199,18 +197,13 @@
                                                         {:type :kabel/inbound-overloaded
                                                          :url url})))))
                                         (catch Exception e
-                                          (let [e (ex-info "Cannot receive data." {:url url
-                                                                                   :data message
-                                                                                   :error e})]
-                                            (log/error :cannot-receive-message {:error e})
-                                            (put! (-error S) e)
-                                            (.close session)))))))
+                                          (receive-failed! S session e))))))
               (catch java.io.IOException e
-                (log/error :unexpected-ioexception {:error (pr-str e)})
+                (log/error :unexpected-ioexception "Cannot register WebSocket handlers" (transport/failure-data e))
                 (put! (-error S) e))))
           (onClose [session reason]
             (let [e (ex-info "Connection closed!" {:reason reason})]
-              (log/debug :closing-connection {:url url :reason (pr-str reason)})
+              (log/debug :closing-connection {:code (.getCode (.getCloseCode reason))})
               (close! in)
               (close! out)
               (go-try S (while (<! in))) ;; flush
@@ -224,12 +217,12 @@
                               :url url
                               :error err})]
               (put! (-error S) e)
-              (log/error :websocket-error {:url url :error (pr-str err)})
+              (log/error :websocket-error "WebSocket failed" (transport/failure-data err))
               (.close session))))
         (client-endpoint-config max-frame-bytes)
         (java.net.URI. url))
        (catch Exception e
-         (log/error :client-connect-error {:url url :error (pr-str e)})
+         (log/error :client-connect-error "WebSocket connect failed" (transport/failure-data e))
          (async/put! opener (ex-info "client-connect error"
                                      {:type :websocket-connection-error
                                       :url url

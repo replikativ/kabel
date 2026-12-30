@@ -20,7 +20,8 @@
 
   The dependency is `org.ring-clojure/ring-websocket-protocols` -- 3.8 KB whose
   only dependency is Clojure at test scope -- not `ring/ring-core`."
-  (:require [replikativ.logging :as log]
+  (:require [kabel.transport :as transport]
+            [replikativ.logging :as log]
             [kabel.binary :refer [from-binary to-binary]]
             [superv.async :refer [<? go-try -error go-loop-super]]
             [ring.websocket.protocols :as wsp]
@@ -136,7 +137,7 @@
                   (swap! channel-hub assoc socket request)
                   (when-let [ctx (try (on-connect request)
                                       (catch Exception e
-                                        (log/warn :on-connect-error {:error (str e)})
+                                        (log/warn :on-connect-error "Connection callback failed" (transport/failure-data e))
                                         nil))]
                     (swap! context-hub assoc socket ctx))
                   ;; Send loop: pumps server->client messages from `out`.
@@ -155,9 +156,8 @@
                                        (if (= true (:ok result))
                                          (recur (<? S out))
                                          (do
-                                           (log/warn :websocket-send-failed
-                                                     {:url url
-                                                      :error (str (:error result))})
+                                           (log/warn :websocket-send-failed "WebSocket send failed"
+                                                     (transport/failure-data (:error result)))
                                            (put! (-error S) (:error result))
                                            (close! out)
                                            (wsp/-close
@@ -168,7 +168,7 @@
                                               1009 1011)
                                             "kabel: send failed"))))
                                      (do (log/warn :dropping-msg-because-of-closed-channel
-                                                   {:url url})
+                                                   {:direction :out :reason :closed})
                                          (close! out)))
                                    (wsp/-close socket 1000 "kabel: out channel closed"))))
 
@@ -215,7 +215,7 @@
                       (catch Exception e
                         (put! (-error S)
                               (ex-info "Cannot receive data."
-                                       {:data data :host host :error e}))
+                                       (assoc (transport/failure-data e) :direction :in) e))
                         (wsp/-close socket
                                     (if (= :kabel/frame-too-large
                                            (:type (ex-data e)))
@@ -225,11 +225,10 @@
                 (on-pong [_ _socket _data] nil)
 
                 (on-error [_ _socket e]
-                  (log/warn :websocket-error {:url url :error (str e)}))
+                  (log/warn :websocket-error "WebSocket failed" (transport/failure-data e)))
 
-                (on-close [_ socket code reason]
-                  (log/debug :channel-closed {:host (:remote-addr request)
-                                              :code code :reason reason})
+                (on-close [_ socket code _reason]
+                  (log/debug :channel-closed {:code code})
                   (swap! channel-hub dissoc socket)
                   (swap! context-hub dissoc socket)
                   (go-try S (while (<! in)))      ; flush

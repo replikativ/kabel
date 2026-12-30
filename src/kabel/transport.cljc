@@ -13,6 +13,20 @@
   context before serialization or application middleware observes data."
   (:refer-clojure :exclude [update]))
 
+(defn failure-data
+  "Fields safe for a transport diagnostic. A frame, URL, close reason or
+  exception may contain application data. Only copy typed transport facts."
+  [e]
+  (let [{:keys [type bytes max-bytes]} (ex-data e)]
+    (cond-> {:reason (case type
+                       :kabel/frame-too-large :frame-too-large
+                       :kabel/inbound-overloaded :inbound-overloaded
+                       :websocket-connection-error :connection
+                       :unknown)}
+      #?@(:clj [(instance? Throwable e) (assoc :exception (.getName (class e)))])
+      (and (= type :kabel/frame-too-large) (nat-int? bytes) (nat-int? max-bytes))
+      (assoc :bytes bytes :max-bytes max-bytes))))
+
 (def ^:private context-key ::context)
 (def ^:dynamic *connection-context* nil)
 

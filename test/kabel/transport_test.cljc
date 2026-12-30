@@ -235,3 +235,14 @@
        (close! raw-out)
        (<!! (timeout 50))
        (peer/unregister-peer! (:id @p)))))
+
+(deftest transport-diagnostics-keep-only-known-facts
+  (let [facts #(transport/failure-data
+                (ex-info "private" (merge {:url "ws://private"
+                                           :message "private" :bytes "private"} %)))
+        summary #?(:clj {:exception "clojure.lang.ExceptionInfo"} :cljs {})]
+    (is (= (assoc summary :reason :unknown) (facts {:type :private})))
+    (is (= (assoc summary :reason :inbound-overloaded)
+           (facts {:type :kabel/inbound-overloaded})))
+    (is (= (assoc summary :reason :frame-too-large :bytes 65 :max-bytes 64)
+           (facts {:type :kabel/frame-too-large :bytes 65 :max-bytes 64})))))
